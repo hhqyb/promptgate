@@ -16,6 +16,7 @@ const state = {
   pgMessages: [{ role: 'user', content: '帮我写一封给客户的道歉邮件，语气诚恳但要专业' }],
   pgTab: 'request',
   pgResult: null,
+  upM: null,
 };
 
 const $ = (s) => document.querySelector(s);
@@ -62,10 +63,71 @@ function copyPre(btn) {
   copyText(text);
 }
 function copyText(text) {
-  navigator.clipboard?.writeText(text).then(
-    () => toast('已复制到剪贴板', 'ok'),
-    () => toast('复制失败，请手动选择', 'err')
-  );
+  const value = String(text ?? '');
+  if (!value) {
+    toast('没有可复制的内容', 'err');
+    return;
+  }
+
+  // 旧版兜底：http 页面、iframe 预览等场景下 Clipboard API 不可用或没有权限
+  const legacyCopy = () => {
+    const ta = document.createElement('textarea');
+    ta.value = value;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:-9999px;opacity:0';
+    document.body.appendChild(ta);
+    const prevFocus = document.activeElement;
+    ta.select();
+    ta.setSelectionRange(0, value.length);
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch {
+      ok = false;
+    }
+    ta.remove();
+    if (prevFocus && prevFocus.focus) prevFocus.focus();
+    return ok;
+  };
+
+  const done = (ok) => {
+    if (ok) {
+      toast('已复制到剪贴板', 'ok');
+      return;
+    }
+    // 兜底：浏览器彻底拒绝自动复制时，把内容摊开并选中，让用户按 ⌘/Ctrl+C
+    openModal({
+      title: '手动复制',
+      body: `<div class="tiny muted" style="margin-bottom:8px">浏览器阻止了自动写入剪贴板，内容已为你选中，直接按 <b>⌘/Ctrl + C</b> 即可。</div>
+             <pre class="code" id="copyFallback">${esc(value)}</pre>`,
+      footer: `<button class="btn primary" onclick="closeModal()">关闭</button>`,
+    });
+    const pre = $('#copyFallback');
+    if (pre && window.getSelection) {
+      const range = document.createRange();
+      range.selectNodeContents(pre);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+  };
+
+  // 部分浏览器要求文档处于聚焦状态才允许写剪贴板
+  try {
+    window.focus();
+  } catch {
+    /* 忽略 */
+  }
+
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(value).then(
+      () => done(true),
+      () => done(legacyCopy())
+    );
+    return;
+  }
+
+  done(legacyCopy());
 }
 
 /* ------------------------------- 弹窗 ------------------------------- */
@@ -653,6 +715,11 @@ function renderUpstreams() {
 
 function editUpstream(id) {
   const u = id ? state.upstreams.find((x) => x.id === id) : null;
+  state.upM = {
+    id: id || '',
+    all: [...(u?.models || [])],
+    selected: new Set(u?.models || []),
+  };
   openModal({
     title: u ? '编辑上游' : '新建上游',
     body: `
@@ -669,13 +736,130 @@ function editUpstream(id) {
       <div class="field"><label>API Key ${u?.has_key ? '<span class="tiny muted">（留空则不修改）</span>' : ''}</label>
         <input id="u_key" type="password" placeholder="${u?.has_key ? '已配置，留空保持不变' : 'sk-...'}" autocomplete="off"/>
         <div class="hint">使用 AES-256-GCM 加密存储，仅在转发请求时解密</div></div>
-      <div class="row-2">
-        <div class="field"><label>默认模型</label><input id="u_default" type="text" value="${esc(u?.default_model || '')}" placeholder="deepseek-chat"/></div>
-        <div class="field"><label>可用模型（逗号分隔）</label><input id="u_models" type="text" value="${esc((u?.models || []).join(','))}" placeholder="deepseek-chat,deepseek-reasoner"/></div>
+
+      <div class="hr"></div>
+
+      <div class="field">
+        <label>可用模型</label>
+        <div class="flex" style="gap:8px;flex-wrap:wrap">
+          <button class="btn sm" id="u_fetch" onclick="fetchUpstreamModels()">⇣ 从上游拉取模型</button>
+          <button class="btn sm ghost" onclick="selectAllModels(true)">全选</button>
+          <button class="btn sm ghost" onclick="selectAllModels(false)">清空</button>
+          <span class="tiny muted" id="u_fetchHint" style="margin-left:auto"></span>
+        </div>
+        <div class="chips mt8" id="u_chips"></div>
+        <div class="flex mt8" style="gap:8px">
+          <input id="u_manual" type="text" placeholder="也可手动输入模型名，回车添加" onkeydown="if(event.key==='Enter'){event.preventDefault();addManualModel()}"/>
+          <button class="btn sm" onclick="addManualModel()">添加</button>
+        </div>
       </div>
+
+      <div class="field"><label>默认模型</label>
+        <input id="u_default" type="text" list="modelOpts" value="${esc(u?.default_model || '')}" placeholder="从上面点选，或直接输入"/>
+        <div class="hint">调用方未指定 model 时使用；下拉候选来自已选模型</div>
+        <datalist id="modelOpts"></datalist>
+      </div>
+
       <div class="field"><label class="check"><input type="checkbox" id="u_enabled" ${!u || u.enabled ? 'checked' : ''}/> 启用</label></div>`,
     footer: `<button class="btn" onclick="closeModal()">取消</button><button class="btn primary" onclick="saveUpstream('${id || ''}')">保存</button>`,
+    onMount: () => {
+      renderUpstreamChips();
+      const hint = $('#u_fetchHint');
+      if (hint) hint.textContent = u?.has_key || !u ? '' : '先填写 Key';
+    },
   });
+}
+
+/* ---------- 上游模型：拉取与点选 ---------- */
+
+function renderUpstreamChips() {
+  const box = $('#u_chips');
+  if (!box || !state.upM) return;
+  const { all, selected } = state.upM;
+  box.innerHTML = all.length
+    ? all
+        .map(
+          (m) =>
+            `<span class="chip ${selected.has(m) ? 'on' : ''}" onclick="toggleModel('${esc(m).replace(/'/g, "\\'")}')">${esc(m)}</span>`
+        )
+        .join('')
+    : `<span class="tiny muted">还没有模型，点上方「从上游拉取模型」或手动添加</span>`;
+
+  const dl = $('#modelOpts');
+  if (dl) dl.innerHTML = [...selected].map((m) => `<option value="${esc(m)}"></option>`).join('');
+
+  const hint = $('#u_fetchHint');
+  if (hint && all.length) hint.textContent = `已选 ${selected.size} / ${all.length}`;
+}
+
+function toggleModel(name) {
+  const s = state.upM.selected;
+  if (s.has(name)) s.delete(name);
+  else s.add(name);
+  if (!$('#u_default').value.trim()) $('#u_default').value = [...s][0] || '';
+  renderUpstreamChips();
+}
+
+function selectAllModels(on) {
+  if (!state.upM) return;
+  state.upM.selected = on ? new Set(state.upM.all) : new Set();
+  if (on && !$('#u_default').value.trim()) $('#u_default').value = state.upM.all[0] || '';
+  renderUpstreamChips();
+}
+
+function addManualModel() {
+  const input = $('#u_manual');
+  const name = input.value.trim();
+  if (!name) return;
+  if (!state.upM.all.includes(name)) state.upM.all.push(name);
+  state.upM.selected.add(name);
+  if (!$('#u_default').value.trim()) $('#u_default').value = name;
+  input.value = '';
+  renderUpstreamChips();
+}
+
+async function fetchUpstreamModels() {
+  const btn = $('#u_fetch');
+  const base_url = $('#u_base').value.trim();
+  const api_key = $('#u_key').value.trim();
+  const protocol = $('#u_protocol').value;
+  if (!base_url) {
+    toast('请先填写 Base URL', 'err');
+    $('#u_base').focus();
+    return;
+  }
+  if (!api_key && !state.upM.id) {
+    toast('请先填写 API Key', 'err');
+    $('#u_key').focus();
+    return;
+  }
+
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = '拉取中…';
+  try {
+    const r = await api('/api/upstreams/models', {
+      method: 'POST',
+      body: { base_url, api_key, protocol, upstream_id: state.upM.id },
+    });
+    const fetched = r.models || [];
+    const merged = [...new Set([...state.upM.all, ...fetched])];
+    state.upM.all = merged;
+    // 首次拉取且没有手动选择时默认全选，之后只追加不改变已有选择
+    if (state.upM.selected.size === 0) {
+      state.upM.selected = new Set(fetched);
+      if (!$('#u_default').value.trim()) $('#u_default').value = fetched[0] || '';
+    }
+    renderUpstreamChips();
+    $('#u_fetchHint').textContent = `拉取到 ${fetched.length} 个 · 已选 ${state.upM.selected.size}`;
+    toast(`已从上游拉取 ${fetched.length} 个模型`, 'ok');
+  } catch (e) {
+    $('#u_fetchHint').textContent = '拉取失败';
+    toast(e.message, 'err');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
 }
 
 async function saveUpstream(id) {
@@ -684,12 +868,13 @@ async function saveUpstream(id) {
     base_url: $('#u_base').value.trim(),
     protocol: $('#u_protocol').value,
     default_model: $('#u_default').value.trim(),
-    models: $('#u_models').value.split(',').map((s) => s.trim()).filter(Boolean),
+    models: state.upM ? [...state.upM.selected] : [],
     timeout_ms: Number($('#u_timeout').value) || 120000,
     enabled: $('#u_enabled').checked,
   };
   if ($('#u_key').value.trim()) payload.api_key = $('#u_key').value.trim();
   if (!payload.name || !payload.base_url) return toast('名称与 Base URL 必填', 'err');
+  if (!payload.models.length && payload.default_model) payload.models = [payload.default_model];
   try {
     await api(id ? `/api/upstreams/${id}` : '/api/upstreams', { method: id ? 'PUT' : 'POST', body: payload });
     closeModal();

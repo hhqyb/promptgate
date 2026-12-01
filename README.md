@@ -233,6 +233,8 @@ promptgate/
 
 平台会自动拼接 `/chat/completions` 或 `/v1/messages`，协议选 `anthropic` 时会把 messages 自动拆成 system + messages 并转换回 OpenAI 格式的响应。
 
+控制台新建上游时，填好 Base URL 与 API Key 后点 **「从上游拉取模型」**，会直接请求该服务的 `/models` 得到可用模型列表，点选即可；也可以手动补输入。默认模型的下拉候选来自已选模型。
+
 未配置 Key 的上游自动使用内置 Mock，方便在没有任何密钥的情况下跑通整条链路。
 
 ---

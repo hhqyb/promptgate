@@ -3,7 +3,7 @@ import { ADMIN_PASSWORD, TOKEN_TTL_MS } from './config.js';
 import { db } from './db.js';
 import { decrypt, encrypt, generateAppKey, nowIso, sha256, signToken, uid, verifyToken } from './secret.js';
 import { injectPrompt } from './injector.js';
-import { forwardChat, isMockUpstream, mockReply, upstreamKeyOf } from './proxy.js';
+import { forwardChat, isMockUpstream, mockReply, modelsEndpoint, parseModels, upstreamKeyOf } from './proxy.js';
 
 const parse = (v, fb) => {
   if (v == null) return fb;
@@ -249,6 +249,81 @@ const handlers = {
   'GET /api/upstreams': (req, res) => {
     const rows = db.prepare('SELECT * FROM upstreams ORDER BY created_at ASC').all();
     return ok(res, { data: rows.map(serializeUpstream) });
+  },
+
+  /* 拉取上游可用模型：填写 Base URL 与 Key 后，直接从 /models 取列表 */
+  'POST /api/upstreams/models': (req, res, url, body) => {
+    return {
+      __async: true,
+      run: async () => {
+        const baseUrl = (body?.base_url || '').trim();
+        if (!baseUrl) return fail(res, 400, '请先填写 Base URL');
+        const protocol = body?.protocol === 'anthropic' ? 'anthropic' : 'openai';
+
+        let apiKey = (body?.api_key || '').trim();
+        if (!apiKey && body?.upstream_id) {
+          const row = db.prepare('SELECT * FROM upstreams WHERE id = ?').get(body.upstream_id);
+          if (row) apiKey = upstreamKeyOf(row);
+        }
+        if (!apiKey) return fail(res, 400, '请先填写 API Key');
+
+        const headers =
+          protocol === 'anthropic'
+            ? { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', Accept: 'application/json' }
+            : { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' };
+
+        const primary = modelsEndpoint({ base_url: baseUrl, protocol });
+        const candidates = [primary];
+        // 兼容 one-api / new-api 这类把 /models 挂在根路径的网关
+        if (/\/v1\/models$/.test(primary)) candidates.push(primary.replace(/\/v1\/models$/, '/models'));
+
+        const attempt = async (target) => {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 15000);
+          try {
+            const r = await fetch(target, { headers, signal: ctrl.signal });
+            const text = await r.text();
+            return { status: r.status, text };
+          } finally {
+            clearTimeout(timer);
+          }
+        };
+
+        try {
+          let last = null;
+          for (const target of candidates) {
+            const out = await attempt(target);
+            last = { ...out, target };
+            if (out.status === 404 && candidates.indexOf(target) === 0) continue;
+            break;
+          }
+          if (last.status === 401 || last.status === 403) {
+            return fail(res, 400, `密钥被上游拒绝（HTTP ${last.status}），请检查 API Key 是否正确`);
+          }
+          if (last.status >= 400) {
+            return fail(res, 400, `上游返回 HTTP ${last.status}：${last.text.slice(0, 200)}`);
+          }
+          let data;
+          try {
+            data = JSON.parse(last.text);
+          } catch {
+            return fail(res, 400, '上游返回的不是 JSON，该地址可能不是 OpenAI 兼容接口');
+          }
+          const models = parseModels(data);
+          if (!models.length) return fail(res, 400, '上游未返回任何模型');
+          return ok(res, { models, endpoint: last.target });
+        } catch (err) {
+          if (err.name === 'AbortError') return fail(res, 400, '拉取超时（15s），请检查网络或 Base URL');
+          let host = baseUrl;
+          try {
+            host = new URL(baseUrl).host;
+          } catch {
+            /* 保留原文 */
+          }
+          return fail(res, 400, `无法连接 ${host}（${err.cause?.code || err.message}）`);
+        }
+      },
+    };
   },
 
   'POST /api/upstreams': (req, res, url, body) => {

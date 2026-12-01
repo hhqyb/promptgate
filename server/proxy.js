@@ -20,6 +20,24 @@ export function upstreamKeyOf(upstream) {
   return upstream?.api_key_enc ? decrypt(upstream.api_key_enc) : '';
 }
 
+/** 模型列表接口地址（用于自动拉取可用模型） */
+export function modelsEndpoint(upstream) {
+  const base = normalizeBase(upstream.base_url);
+  if (upstream.protocol === 'anthropic') {
+    if (/\/models$/.test(base)) return base;
+    if (/\/v1$/.test(base)) return `${base}/models`;
+    return `${base}/v1/models`;
+  }
+  if (/\/models$/.test(base)) return base;
+  return `${base}/models`;
+}
+
+/** 解析各家 /models 响应，统一成字符串数组 */
+export function parseModels(data) {
+  const list = Array.isArray(data) ? data : data?.data || data?.models || [];
+  return [...new Set(list.map((m) => (typeof m === 'string' ? m : m?.id || m?.name)).filter(Boolean))];
+}
+
 /** 该上游是否应走内置 Mock（未配置 Key 或显式声明 mock） */
 export function isMockUpstream(upstream, key) {
   if (!upstream) return true;

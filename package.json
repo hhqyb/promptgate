@@ -1,6 +1,6 @@
 {
   "name": "promptgate",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "type": "module",
   "description": "PromptGate - 大模型提示词注入网关（中转接入 + Key 透传）",
