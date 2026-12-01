@@ -41,7 +41,7 @@ docker run -d --name promptgate \
   -p 8787:8787 \
   -v $(pwd)/data:/data \
   -e PG_ADMIN_PASSWORD=改成你的口令 \
-  ghcr.io/hhqyb/promptgate:v1.00
+  ghcr.io/hhqyb/promptgate:v1.01
 ```
 
 或者用 compose：
@@ -58,6 +58,29 @@ docker compose up -d
 docker build -t promptgate:dev .
 docker run -p 8787:8787 -v $(pwd)/data:/data promptgate:dev
 ```
+
+### 关于数据目录权限
+
+镜像入口会先以 root 修正挂载目录归属，再降权到 `node`（uid 1000）运行，所以下面两种情况都能直接跑：
+
+```bash
+docker run -d --name promptgate -p 8787:8787 \
+  -v $(pwd)/data:/data \                       # bind mount：自动 chown 1000:1000
+  ghcr.io/hhqyb/promptgate:v1.01
+
+docker run -d --name promptgate -p 8787:8787 \
+  -v promptgate-data:/data \                   # 命名卷：初始化时继承镜像内的权限
+  ghcr.io/hhqyb/promptgate:v1.01
+```
+
+如果挂载目录连 root 也改不动（NFS、只读挂载、SELinux 强制模式），启动时会打印明确提示而不是 `unable to open database file`。
+手动修复宿主机目录即可：
+
+```bash
+mkdir -p ./data && chown -R 1000:1000 ./data
+```
+
+`v1.00` 之前的镜像以固定 `node` 用户启动，bind mount 时必须先手动 chown，建议直接用 `v1.01` 及以上。
 
 ---
 

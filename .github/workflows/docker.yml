@@ -27,7 +27,7 @@ jobs:
 
       - name: 语法检查
         run: |
-          for f in server/*.js public/app.js; do
+          for f in server/*.js public/app.js docker-entrypoint.mjs; do
             echo "check $f"
             node --check "$f"
           done
@@ -102,6 +102,25 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: 容器冒烟测试（模拟 root 创建的 bind mount 目录）
+        if: github.event_name != 'pull_request'
+        run: |
+          set -x
+          TAG=$(printf '%s\n' "${{ steps.meta.outputs.tags }}" | head -n1)
+          rm -rf /tmp/pgdata && mkdir -p /tmp/pgdata
+          docker run -d --name pg-smoke -p 8788:8787 -v /tmp/pgdata:/data "$TAG"
+          ok=0
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8788/api/health; then ok=1; break; fi
+            sleep 1
+          done
+          echo "--- 容器日志 ---"
+          docker logs pg-smoke || true
+          echo "--- 数据目录归属 ---"
+          ls -ln /tmp/pgdata
+          docker rm -f pg-smoke > /dev/null || true
+          if [ "$ok" != "1" ]; then echo "容器健康检查失败"; exit 1; fi
 
       - name: 输出镜像摘要
         run: |

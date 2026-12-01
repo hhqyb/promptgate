@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { ADMIN_PASSWORD, TOKEN_TTL_MS } from './config.js';
 import { db } from './db.js';
 import { decrypt, encrypt, generateAppKey, nowIso, sha256, signToken, uid, verifyToken } from './secret.js';
@@ -23,6 +24,14 @@ const ok = (res, data = {}) => json(res, 200, { ok: true, ...data });
 const fail = (res, status, message) => json(res, status, { ok: false, error: message });
 
 const CHANNEL_TYPES = ['builtin', 'http', 'file', 'webhook'];
+
+const VERSION = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+  } catch {
+    return '0.0.0';
+  }
+})();
 
 /* ------------------------------ 鉴权 ------------------------------ */
 
@@ -568,7 +577,7 @@ export async function handleApi(req, res, url, body) {
   if (!isPublic && !requireAdmin(req, res)) return true;
 
   if (pathname === '/api/health') {
-    json(res, 200, { ok: true, service: 'promptgate', version: '1.0.0', time: nowIso() });
+    json(res, 200, { ok: true, service: 'promptgate', version: VERSION, time: nowIso() });
     return true;
   }
 
