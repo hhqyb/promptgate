@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PromptGate · 提示词注入网关</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23666ee8'/%3E%3Cpath d='M10 12h12M10 16h8M10 20h12' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+
+<!-- 登录 -->
+<div id="login" class="login-wrap">
+  <div class="login-card">
+    <div class="login-logo">
+      <svg width="36" height="36" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="url(#g)"/><path d="M9.5 12h13M9.5 16h9M9.5 20h13" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><defs><linearGradient id="g" x1="0" y1="0" x2="32" y2="32"><stop stop-color="#7b83ff"/><stop offset="1" stop-color="#2fd4e6"/></linearGradient></defs></svg>
+      <div>
+        <h1>PromptGate</h1>
+        <p>大模型提示词注入网关</p>
+      </div>
+    </div>
+    <label for="pwd">控制台口令</label>
+    <input id="pwd" type="password" placeholder="默认 admin123" autocomplete="current-password" />
+    <div class="login-err" id="loginErr"></div>
+    <button class="btn primary" id="loginBtn">进入控制台</button>
+    <div class="login-tip">默认口令 <code class="mono">admin123</code>，可通过 PG_ADMIN_PASSWORD 环境变量修改</div>
+  </div>
+</div>
+
+<!-- 主界面 -->
+<div id="shell" class="shell" hidden>
+  <aside class="sidebar">
+    <div class="brand">
+      <svg width="30" height="30" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="url(#g2)"/><path d="M9.5 12h13M9.5 16h9M9.5 20h13" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><defs><linearGradient id="g2" x1="0" y1="0" x2="32" y2="32"><stop stop-color="#7b83ff"/><stop offset="1" stop-color="#2fd4e6"/></linearGradient></defs></svg>
+      <div class="brand-txt"><strong>PromptGate</strong><span>INJECTION GATEWAY</span></div>
+    </div>
+
+    <div class="nav-label">监控</div>
+    <div class="nav-item" data-view="overview"></div>
+    <div class="nav-label">配置</div>
+    <div class="nav-item" data-view="channels"></div>
+    <div class="nav-item" data-view="prompts"></div>
+    <div class="nav-item" data-view="upstreams"></div>
+    <div class="nav-item" data-view="apps"></div>
+    <div class="nav-label">调试</div>
+    <div class="nav-item" data-view="playground"></div>
+    <div class="nav-item" data-view="logs"></div>
+
+    <div class="side-foot">
+      <small><span class="dot"></span>服务运行中 · <span id="portLbl">:8787</span></small>
+      <div class="logout" onclick="logout()">退出登录</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <h2 id="pageTitle">总览</h2>
+        <div class="sub" id="pageSub">平台运行状态与注入概览</div>
+      </div>
+      <div class="spacer"></div>
+      <div id="pageActions" class="flex"></div>
+    </header>
+    <div class="view" id="view"></div>
+  </main>
+</div>
+
+<div id="modalRoot"></div>
+<div id="toast"></div>
+
+<script src="/app.js"></script>
+</body>
+</html>
