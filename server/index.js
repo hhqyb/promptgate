@@ -4,7 +4,7 @@ import path from 'node:path';
 import { HOST, PORT, PUBLIC_DIR, ADMIN_PASSWORD } from './config.js';
 import { db } from './db.js';
 import { handleApi } from './api.js';
-import { handleChat, listModels, openaiError } from './gateway.js';
+import { handleChat, handleResponses, listModels, openaiError } from './gateway.js';
 import { decrypt } from './secret.js';
 
 const MIME = {
@@ -95,15 +95,25 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/v1/models' && req.method === 'GET') {
       return listModels(req, res, 'relay');
     }
+    if (pathname === '/v1/responses' && req.method === 'POST') {
+      const body = await readBody(req);
+      if (body.__raw) return openaiError(res, 400, '请求体不是合法 JSON');
+      await handleResponses({ mode: 'relay', body, req, res });
+      return;
+    }
 
-    /* ---------- Key 透传模式：/pt/:slug/v1/chat/completions ---------- */
-    const pt = pathname.match(/^\/pt\/([\w-]+)\/v1\/(chat\/completions|models)$/);
+    /* ---------- Key 透传模式：/pt/:slug/v1/chat/completions | responses ---------- */
+    const pt = pathname.match(/^\/pt\/([\w-]+)\/v1\/(chat\/completions|responses|models)$/);
     if (pt) {
       const [, slug, tail] = pt;
       if (tail === 'models') return listModels(req, res, 'passthrough', slug);
       if (req.method !== 'POST') return openaiError(res, 405, '请使用 POST');
       const body = await readBody(req);
       if (body.__raw) return openaiError(res, 400, '请求体不是合法 JSON');
+      if (tail === 'responses') {
+        await handleResponses({ mode: 'passthrough', slug, body, req, res });
+        return;
+      }
       await handleChat({ mode: 'passthrough', slug, body, req, res });
       return;
     }

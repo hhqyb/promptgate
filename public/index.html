@@ -3,70 +3,78 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="theme-color" content="#18212f" />
 <title>PromptGate · 提示词注入网关</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23666ee8'/%3E%3Cpath d='M10 12h12M10 16h8M10 20h12' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%2307785e'/%3E%3Cpath d='M8 10h16M8 16h11M8 22h16' stroke='white' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E" />
 <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
 
 <!-- 登录 -->
-<div id="login" class="login-wrap">
-  <div class="login-card">
-    <div class="login-logo">
-      <svg width="36" height="36" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="url(#g)"/><path d="M9.5 12h13M9.5 16h9M9.5 20h13" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><defs><linearGradient id="g" x1="0" y1="0" x2="32" y2="32"><stop stop-color="#7b83ff"/><stop offset="1" stop-color="#2fd4e6"/></linearGradient></defs></svg>
-      <div>
-        <h1>PromptGate</h1>
-        <p>大模型提示词注入网关</p>
+<div id="login" class="auth">
+  <main class="auth-shell">
+    <section class="auth-intro" aria-label="PromptGate">
+      <div class="auth-logo" aria-hidden="true">
+        <svg viewBox="0 0 32 32" fill="none"><path d="M7 10h18M7 16h12M7 22h18" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>
       </div>
-    </div>
-    <label for="pwd">控制台口令</label>
-    <input id="pwd" type="password" placeholder="默认 admin123" autocomplete="current-password" />
-    <div class="login-err" id="loginErr"></div>
-    <button class="btn primary" id="loginBtn">进入控制台</button>
-    <div class="login-tip">默认口令 <code class="mono">admin123</code>，可通过 PG_ADMIN_PASSWORD 环境变量修改</div>
-  </div>
+      <div class="auth-intro-text">
+        <p class="auth-eyebrow">LLM PROMPT GATEWAY</p>
+        <h1>PromptGate <span class="auth-version" id="authVersion"></span></h1>
+        <p class="auth-tagline">把提示词从业务代码里抽出来，做成可热更新、可组合的网关层。</p>
+      </div>
+      <ul class="auth-points">
+        <li><strong>提示词注入</strong><span>按优先级合并进 system</span></li>
+        <li><strong>两种接入</strong><span>中转密钥 / Key 透传</span></li>
+        <li><strong>运行可观测</strong><span>注入明细、耗时与日志</span></li>
+      </ul>
+    </section>
+    <section class="auth-card">
+      <form id="loginForm" class="auth-form" novalidate>
+        <header class="auth-head">
+          <h2>登录控制台</h2>
+        </header>
+        <label class="field">
+          <span class="field-label">控制台口令</span>
+          <div class="password">
+            <input id="pwd" name="password" type="password" autocomplete="current-password" required autofocus />
+            <button type="button" class="password-toggle" id="pwdToggle" aria-pressed="false">显示</button>
+          </div>
+        </label>
+        <p class="auth-error" id="loginErr" role="alert" hidden></p>
+        <button type="submit" class="auth-submit" id="loginBtn">登录</button>
+      </form>
+    </section>
+  </main>
 </div>
 
 <!-- 主界面 -->
-<div id="shell" class="shell" hidden>
-  <aside class="sidebar">
+<div id="shell" class="console" hidden>
+  <header class="topbar">
     <div class="brand">
-      <svg width="30" height="30" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="url(#g2)"/><path d="M9.5 12h13M9.5 16h9M9.5 20h13" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><defs><linearGradient id="g2" x1="0" y1="0" x2="32" y2="32"><stop stop-color="#7b83ff"/><stop offset="1" stop-color="#2fd4e6"/></linearGradient></defs></svg>
-      <div class="brand-txt"><strong>PromptGate</strong><span>INJECTION GATEWAY</span></div>
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" fill="none"><path d="M7 10h18M7 16h12M7 22h18" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>
+      </span>
+      <strong>PromptGate</strong>
+      <span class="version" id="version"></span>
+      <span class="tagline">提示词注入网关</span>
     </div>
-
-    <div class="nav-label">监控</div>
-    <div class="nav-item" data-view="overview"></div>
-    <div class="nav-label">配置</div>
-    <div class="nav-item" data-view="channels"></div>
-    <div class="nav-item" data-view="prompts"></div>
-    <div class="nav-item" data-view="upstreams"></div>
-    <div class="nav-item" data-view="apps"></div>
-    <div class="nav-label">调试</div>
-    <div class="nav-item" data-view="playground"></div>
-    <div class="nav-item" data-view="logs"></div>
-
-    <div class="side-foot">
-      <small><span class="dot"></span>服务运行中 · <span id="portLbl">:8787</span></small>
-      <div class="logout" onclick="logout()">退出登录</div>
+    <nav class="topnav" id="topnav" aria-label="主导航"></nav>
+    <div class="topbar-actions">
+      <button type="button" class="ghost" id="btnRefresh">刷新</button>
+      <button type="button" class="ghost" id="logout">退出登录</button>
     </div>
-  </aside>
-
-  <main class="main">
-    <header class="topbar">
-      <div>
-        <h2 id="pageTitle">总览</h2>
-        <div class="sub" id="pageSub">平台运行状态与注入概览</div>
-      </div>
-      <div class="spacer"></div>
-      <div id="pageActions" class="flex"></div>
-    </header>
-    <div class="view" id="view"></div>
+  </header>
+  <main>
+    <section class="toolbar">
+      <h1 id="pageTitle">总览</h1>
+      <div class="toolbar-actions" id="pageActions"></div>
+    </section>
+    <div id="view"></div>
   </main>
 </div>
 
 <div id="modalRoot"></div>
-<div id="toast"></div>
+<div id="toast" class="toasts" aria-live="polite"></div>
 
 <script src="/app.js"></script>
 </body>

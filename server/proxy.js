@@ -137,6 +137,46 @@ export async function forwardChat({ upstream, apiKey, model, messages, payload =
   }
 }
 
+/** Responses API 端点（/v1/responses） */
+export function responsesEndpoint(upstream) {
+  const base = normalizeBase(upstream.base_url);
+  if (/\/responses$/.test(base)) return base;
+  if (/\/v1$/.test(base)) return `${base}/responses`;
+  return `${base}/v1/responses`;
+}
+
+/** 转发 Responses API 请求；请求体原样透传，只由调用方改写 instructions / input */
+export async function forwardResponses({ upstream, apiKey, payload }) {
+  const url = responsesEndpoint(upstream);
+  const stream = !!payload.stream;
+  const headers = {
+    'Content-Type': 'application/json',
+    Accept: stream ? 'text/event-stream' : 'application/json',
+    Authorization: `Bearer ${apiKey}`,
+  };
+  const ctrl = new AbortController();
+  const timeout = setTimeout(() => ctrl.abort(), Number(upstream.timeout_ms) || 120000);
+  try {
+    const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(payload), signal: ctrl.signal });
+    if (stream && res.ok && res.body) return { status: res.status, stream: res.body };
+    const text = await res.text();
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = { raw: text };
+    }
+    if (!res.ok) {
+      return { status: res.status, error: data?.error?.message || text.slice(0, 400) || `上游 ${res.status}` };
+    }
+    return { status: res.status, json: data };
+  } catch (err) {
+    return { status: 502, error: err.name === 'AbortError' ? '上游请求超时' : `上游连接失败：${err.message}` };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 /** 内置 Mock 上游：没有 Key 时也能完整跑通注入链路 */
 export function mockReply({ model, messages, injected = [], appName = '' }) {
   const system = messages.find((m) => m.role === 'system');

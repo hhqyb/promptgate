@@ -114,6 +114,26 @@ curl http://127.0.0.1:8787/pt/demo/v1/chat/completions \
 
 适合：已有客户自带额度，只想复用你的提示词治理能力。
 
+### Responses API（`/v1/responses`）
+
+Codex CLI 等走 OpenAI Responses API 的客户端可以直接接入，路径与上面两种模式一一对应：
+
+```bash
+# 透传模式（客户端自带上游 Key）
+curl http://127.0.0.1:8787/pt/demo/v1/responses \
+  -H "Authorization: Bearer sk-你的上游Key" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"gpt-6-sol","input":"你好"}'
+
+# 中转模式（平台签发的 pg_ 密钥）
+curl http://127.0.0.1:8787/v1/responses \
+  -H "Authorization: Bearer pg_xxxxxxxx" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"gpt-6-sol","input":"你好"}'
+```
+
+注入行为：提示词写入 `instructions`（等价于 system，prepend + 原 instructions + append），`input` 原样透传；若 `input` 数组里混有 `role: system/developer` 的项，会抽出并入 `instructions`。`stream: true` 时上游 SSE 原样透传。`anthropic` 协议上游不支持 Responses API，会返回 `protocol_unsupported`。
+
 ### 直接用 OpenAI SDK
 
 ```python
