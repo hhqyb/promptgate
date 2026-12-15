@@ -68,9 +68,15 @@ const server = http.createServer(async (req, res) => {
   const { pathname } = url;
 
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Upstream-Key, X-PG-Key, X-PG-Vars, X-PG-Channels, X-PG-Upstream');
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'Authorization, Content-Type, X-Upstream-Key, X-PG-Key, X-PG-Vars, X-PG-Channels, X-PG-Upstream, OpenAI-Beta, Originator, Session_Id, Conversation_Id, X-Client-Request-Id'
+  );
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Expose-Headers', 'X-PG-App, X-PG-Mode, X-PG-Model, X-PG-Injected, X-PG-Injected-Chars, X-PG-Channels');
+  res.setHeader(
+    'Access-Control-Expose-Headers',
+    'X-PG-App, X-PG-Mode, X-PG-Model, X-PG-Injected, X-PG-Injected-Chars, X-PG-Channels, openai-model, x-request-id, x-reasoning-included'
+  );
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204).end();
@@ -95,23 +101,24 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/v1/models' && req.method === 'GET') {
       return listModels(req, res, 'relay');
     }
-    if (pathname === '/v1/responses' && req.method === 'POST') {
+    if (pathname === '/v1/responses' || pathname === '/v1/responses/compact') {
+      if (req.method !== 'POST') return openaiError(res, 405, '请使用 POST');
       const body = await readBody(req);
       if (body.__raw) return openaiError(res, 400, '请求体不是合法 JSON');
-      await handleResponses({ mode: 'relay', body, req, res });
+      await handleResponses({ mode: 'relay', body, req, res, compact: pathname.endsWith('/compact') });
       return;
     }
 
-    /* ---------- Key 透传模式：/pt/:slug/v1/chat/completions | responses ---------- */
-    const pt = pathname.match(/^\/pt\/([\w-]+)\/v1\/(chat\/completions|responses|models)$/);
+    /* ---------- Key 透传模式：/pt/:slug/v1/chat/completions | responses | responses/compact ---------- */
+    const pt = pathname.match(/^\/pt\/([\w-]+)\/v1\/(chat\/completions|responses(?:\/compact)?|models)$/);
     if (pt) {
       const [, slug, tail] = pt;
       if (tail === 'models') return listModels(req, res, 'passthrough', slug);
       if (req.method !== 'POST') return openaiError(res, 405, '请使用 POST');
       const body = await readBody(req);
       if (body.__raw) return openaiError(res, 400, '请求体不是合法 JSON');
-      if (tail === 'responses') {
-        await handleResponses({ mode: 'passthrough', slug, body, req, res });
+      if (tail === 'responses' || tail === 'responses/compact') {
+        await handleResponses({ mode: 'passthrough', slug, body, req, res, compact: tail === 'responses/compact' });
         return;
       }
       await handleChat({ mode: 'passthrough', slug, body, req, res });

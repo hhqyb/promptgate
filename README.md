@@ -114,7 +114,7 @@ curl http://127.0.0.1:8787/pt/demo/v1/chat/completions \
 
 适合：已有客户自带额度，只想复用你的提示词治理能力。
 
-### Responses API（`/v1/responses`）
+### Responses API（`/v1/responses`，兼容 Codex CLI）
 
 Codex CLI 等走 OpenAI Responses API 的客户端可以直接接入，路径与上面两种模式一一对应：
 
@@ -130,9 +130,23 @@ curl http://127.0.0.1:8787/v1/responses \
   -H "Authorization: Bearer pg_xxxxxxxx" \
   -H "Content-Type: application/json" \
   -d '{"model":"gpt-6-sol","input":"你好"}'
+
+# 旧版远程压缩（Codex 长会话）
+curl http://127.0.0.1:8787/pt/demo/v1/responses/compact \
+  -H "Authorization: Bearer sk-你的上游Key" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"gpt-6-sol","input":[...]}'
 ```
 
-注入行为：提示词写入 `instructions`（等价于 system，prepend + 原 instructions + append），`input` 原样透传；若 `input` 数组里混有 `role: system/developer` 的项，会抽出并入 `instructions`。`stream: true` 时上游 SSE 原样透传。`anthropic` 协议上游不支持 Responses API，会返回 `protocol_unsupported`。
+语义要点（按 OpenAI Responses API 文档与 Codex CLI 行为）：
+
+- **不改写 `input` 项**：`reasoning`（含 `encrypted_content`）、`function_call`、`function_call_output`、`custom_tool_call(_output)`、`local_shell_call`、`additional_tools`、`compaction` 等非消息项逐项原样透传，不重排、不合并、不改 `role`；`store:false`、`stream:true`、`include`、`reasoning`、`tools`、`prompt_cache_key` 等参数同样原样透传。
+- **注入位置**：`prepend` 提示词排在原始 system/developer 指导之前，`append` 排在原始 `instructions` 与 `input` 前导 developer/system 消息（Codex 把 base instructions 放在这里）之后；原 `instructions` 是字符串就仍为字符串，是数组就仍为数组。没有 system 层时写入顶层 `instructions`。
+- **通道未命中**（未绑定通道 / 提示词被 `model_filter` 过滤）时请求体不做任何改写。
+- **不注入压缩请求**：`/v1/responses/compact` 与 input 中带 `compaction_trigger` 的请求原样转发，避免干扰 Codex 远程压缩。
+- **流式**：上游返回 `text/event-stream` 时逐字节透传 SSE；上游忽略 `stream:true` 直接返回完整 JSON 时，自动合成标准的 `response.created` → `response.output_item.done` → `response.completed` 事件序列。Mock 上游同样返回符合 schema 的完整 Response 对象。
+- **响应头透传**：转发上游响应头（`openai-model`、`x-reasoning-included`、`x-codex-*`、`x-request-id`、`retry-after` 等），并透传客户端语义头（`OpenAI-Beta`、`Originator`、`session_id`、`conversation_id`、`x-client-request-id`、`x-codex-*`）。
+- `anthropic` 协议上游不支持 Responses API，返回 400 `protocol_unsupported`。
 
 ### 直接用 OpenAI SDK
 

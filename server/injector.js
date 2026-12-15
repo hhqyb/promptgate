@@ -31,6 +31,8 @@ export async function injectPrompt({ app, channels, model, messages, vars, req, 
   const appendParts = prompts.filter((p) => p.position !== 'prepend').sort(sortByPriority).map((p) => p.content.trim()).filter(Boolean);
 
   const injectedBlock = [...prependParts, ...appendParts].join('\n\n');
+  const prependBlock = prependParts.join('\n\n');
+  const appendBlock = appendParts.join('\n\n');
   const systemContent = [prependParts.join('\n\n'), originalSystem, appendParts.join('\n\n')]
     .filter(Boolean)
     .join('\n\n');
@@ -58,5 +60,8 @@ export async function injectPrompt({ app, channels, model, messages, vars, req, 
     channels: report,
     warnings,
     originalSystem,
+    prependBlock,
+    appendBlock,
+    injectedBlock,
   };
 }

@@ -137,19 +137,25 @@ export async function forwardChat({ upstream, apiKey, model, messages, payload =
   }
 }
 
-/** Responses API 端点（/v1/responses） */
-export function responsesEndpoint(upstream) {
+/** Responses API 端点：/v1/responses 或 /v1/responses/compact */
+export function responsesEndpoint(upstream, compact = false) {
   const base = normalizeBase(upstream.base_url);
-  if (/\/responses$/.test(base)) return base;
-  if (/\/v1$/.test(base)) return `${base}/responses`;
-  return `${base}/v1/responses`;
+  if (/\/responses\/compact$/.test(base)) return compact ? base : base.replace(/\/compact$/, '');
+  if (/\/responses$/.test(base)) return compact ? `${base}/compact` : base;
+  if (/\/v1$/.test(base)) return `${base}/responses${compact ? '/compact' : ''}`;
+  return `${base}/v1/responses${compact ? '/compact' : ''}`;
 }
 
-/** 转发 Responses API 请求；请求体原样透传，只由调用方改写 instructions / input */
-export async function forwardResponses({ upstream, apiKey, payload }) {
-  const url = responsesEndpoint(upstream);
-  const stream = !!payload.stream;
+/**
+ * 转发 Responses API 请求。请求体由调用方构造，这里不改任何字段；
+ * 同时返回上游响应头（Codex 依赖 openai-model / x-reasoning-included / x-codex-* 等头）。
+ * 仅当上游确实返回 text/event-stream 时才走流式，避免上游忽略 stream=true 时把 JSON 当 SSE 转发。
+ */
+export async function forwardResponses({ upstream, apiKey, payload, compact = false, extraHeaders = {} }) {
+  const url = responsesEndpoint(upstream, compact);
+  const stream = !!payload.stream && !compact;
   const headers = {
+    ...extraHeaders,
     'Content-Type': 'application/json',
     Accept: stream ? 'text/event-stream' : 'application/json',
     Authorization: `Bearer ${apiKey}`,
@@ -158,7 +164,11 @@ export async function forwardResponses({ upstream, apiKey, payload }) {
   const timeout = setTimeout(() => ctrl.abort(), Number(upstream.timeout_ms) || 120000);
   try {
     const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(payload), signal: ctrl.signal });
-    if (stream && res.ok && res.body) return { status: res.status, stream: res.body };
+    const upstreamHeaders = res.headers;
+    const contentType = upstreamHeaders.get('content-type') || '';
+    if (stream && res.ok && res.body && /text\/event-stream/i.test(contentType)) {
+      return { status: res.status, stream: res.body, headers: upstreamHeaders };
+    }
     const text = await res.text();
     let data;
     try {
@@ -167,9 +177,13 @@ export async function forwardResponses({ upstream, apiKey, payload }) {
       data = { raw: text };
     }
     if (!res.ok) {
-      return { status: res.status, error: data?.error?.message || text.slice(0, 400) || `上游 ${res.status}` };
+      return {
+        status: res.status,
+        headers: upstreamHeaders,
+        error: data?.error?.message || text.slice(0, 400) || `上游 ${res.status}`,
+      };
     }
-    return { status: res.status, json: data };
+    return { status: res.status, json: data, headers: upstreamHeaders };
   } catch (err) {
     return { status: 502, error: err.name === 'AbortError' ? '上游请求超时' : `上游连接失败：${err.message}` };
   } finally {
