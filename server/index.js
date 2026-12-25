@@ -83,6 +83,25 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // 本网关不提供 Responses WebSocket 传输（零依赖，无 WS 服务端）。
+  // 按 Codex CLI 的约定返回 426：客户端会据此禁用 WebSocket，并在本次会话内自动改用 HTTP SSE 的 POST /responses。
+  if (String(req.headers.upgrade || '').toLowerCase() === 'websocket') {
+    const body = JSON.stringify({
+      error: {
+        message: '该网关不支持 Responses WebSocket 传输，请改用 HTTP SSE（POST /v1/responses）',
+        type: 'invalid_request_error',
+        code: 'websocket_not_supported',
+      },
+    });
+    res.writeHead(426, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Length': Buffer.byteLength(body),
+      Connection: 'close',
+    });
+    res.end(body);
+    return;
+  }
+
   try {
     /* ---------- 管理 API ---------- */
     if (pathname.startsWith('/api/')) {

@@ -146,6 +146,7 @@ curl http://127.0.0.1:8787/pt/demo/v1/responses/compact \
 - **不注入压缩请求**：`/v1/responses/compact` 与 input 中带 `compaction_trigger` 的请求原样转发，避免干扰 Codex 远程压缩。
 - **流式**：上游返回 `text/event-stream` 时逐字节透传 SSE；上游忽略 `stream:true` 直接返回完整 JSON 时，自动合成标准的 `response.created` → `response.output_item.done` → `response.completed` 事件序列。Mock 上游同样返回符合 schema 的完整 Response 对象。
 - **响应头透传**：转发上游响应头（`openai-model`、`x-reasoning-included`、`x-codex-*`、`x-request-id`、`retry-after` 等），并透传客户端语义头（`OpenAI-Beta`、`Originator`、`session_id`、`conversation_id`、`x-client-request-id`、`x-codex-*`）。
+- **WebSocket 传输**：网关不实现 Responses WebSocket（零依赖，无 WS 服务端）。收到 `Upgrade: websocket` 请求时统一返回 `426 Upgrade Required`，Codex CLI 收到 426 会自动禁用 WebSocket 并在当前会话改用 HTTP SSE，无需手动配置；也可在 `~/.codex/config.toml` 的 provider 段加 `supports_websockets = false` 直接跳过探测。
 - `anthropic` 协议上游不支持 Responses API，返回 400 `protocol_unsupported`。
 
 ### 直接用 OpenAI SDK
